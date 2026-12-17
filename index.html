@@ -1,227 +1,206 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="ru">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Frontier Archer — Pandora Simulator</title>
+  <title>Пандора 3D — Прототип полёта и ходьбы</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background: #061014;
+      overflow: hidden;
+      background: #040b10;
       color: #e6fffa;
       font-family: system-ui, -apple-system, sans-serif;
-      display: grid;
-      place-items: center;
-      min-height: 100vh;
+      user-select: none;
+    }
+    canvas { display: block; width: 100vw; height: 100vh; }
+
+    #hud {
+      position: fixed;
+      top: 14px;
+      left: 14px;
+      display: flex;
       gap: 10px;
-      padding: 12px;
-    }
-    .hud {
-      display: flex;
-      gap: 20px;
-      font-size: 15px;
-      font-weight: 600;
       flex-wrap: wrap;
-      justify-content: center;
+      z-index: 10;
+      pointer-events: none;
     }
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      justify-content: center;
-      align-items: center;
-      background: #0b1f28;
-      border: 1px solid #164e63;
-      padding: 8px 12px;
-      border-radius: 10px;
-      max-width: 780px;
+    .pill {
+      background: rgba(6, 22, 30, 0.78);
+      border: 1px solid rgba(34, 211, 238, 0.35);
+      border-radius: 8px;
+      padding: 6px 10px;
       font-size: 13px;
+      font-weight: 600;
+      backdrop-filter: blur(4px);
     }
-    .controls button, .controls select {
-      background: #0e7490;
+
+    #settingsToggle {
+      position: fixed;
+      top: 14px;
+      right: 14px;
+      z-index: 20;
+      background: rgba(14, 116, 144, 0.9);
       color: #ecfeff;
       border: 1px solid #22d3ee;
-      border-radius: 6px;
-      padding: 5px 10px;
-      cursor: pointer;
+      border-radius: 8px;
+      padding: 7px 12px;
       font-size: 13px;
       font-weight: 600;
+      cursor: pointer;
     }
-    .controls button:hover { background: #0891b2; }
-    .controls button.active { background: #14b8a6; color: #042f2e; }
-    .controls label { display: flex; align-items: center; gap: 5px; }
-    canvas {
-      background: radial-gradient(circle at 50% 35%, #0d2b36 0%, #07161d 75%, #040c10 100%);
-      border: 2px solid #22d3ee;
+    #settingsToggle:hover { background: #0891b2; }
+
+    #settingsPanel {
+      position: fixed;
+      top: 54px;
+      right: 14px;
+      width: 260px;
+      z-index: 20;
+      background: rgba(6, 22, 30, 0.9);
+      border: 1px solid rgba(34, 211, 238, 0.4);
       border-radius: 10px;
-      box-shadow: 0 0 28px rgba(34, 211, 238, 0.25);
-      cursor: crosshair;
-      max-width: 95vw;
+      padding: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 10px;
+      font-size: 13px;
     }
-    .hint {
+    #settingsPanel.open { display: flex; }
+    .setting-row { display: flex; flex-direction: column; gap: 4px; }
+    .setting-label { display: flex; justify-content: space-between; color: #bae6fd; }
+    input[type="range"] { width: 100%; accent-color: #22d3ee; cursor: pointer; }
+
+    #hint {
+      position: fixed;
+      bottom: 14px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(6, 22, 30, 0.75);
+      border: 1px solid rgba(34, 211, 238, 0.25);
+      border-radius: 8px;
+      padding: 7px 14px;
       font-size: 12px;
       color: #99f6e4;
-      opacity: 0.85;
       text-align: center;
+      pointer-events: none;
+      max-width: 94vw;
     }
   </style>
 </head>
 <body>
-  <div class="hud">
-    <div>Score: <span id="score">0</span></div>
-    <div>Health: <span id="hp">100</span></div>
-    <div>Scouts: <span id="count">0</span></div>
-    <div>Ikran: <span id="ally">Ready</span></div>
-    <div>Status: <span id="status">Active</span></div>
+  <div id="hud">
+    <div class="pill">Режим: <span id="modeLabel">Ходьба</span> (F)</div>
+    <div class="pill">FPS: <span id="fpsLabel">60</span></div>
+    <div class="pill">Объектов: <span id="visLabel">0</span></div>
   </div>
 
-  <div class="controls">
-    <button id="pauseBtn">Pause</button>
-    <button id="godBtn">God Mode: OFF</button>
-    <button id="autoSpawnBtn" class="active">Auto-Spawn: ON</button>
-    <button id="ikranBtn" class="active">Ikran Hunt: ON</button>
-    <label>
-      Speed:
-      <input id="speedSlider" type="range" min="0.5" max="2.5" step="0.25" value="1" />
-      <span id="speedVal">1x</span>
-    </label>
-    <label>
-      Click Tool:
-      <select id="toolSelect">
-        <option value="shoot">Shoot Arrow</option>
-        <option value="enemy">Spawn Scout</option>
-        <option value="tree">Plant Tree</option>
-        <option value="spores">Burst Spores</option>
-      </select>
-    </label>
-    <button id="clearBtn">Clear Scouts</button>
-    <button id="resetBtn">Reset</button>
+  <button id="settingsToggle">Настройки</button>
+
+  <div id="settingsPanel">
+    <div class="setting-row">
+      <div class="setting-label"><span>Чувствительность мыши</span><span id="sensVal">1.0</span></div>
+      <input id="sensSlider" type="range" min="0.2" max="2.5" step="0.1" value="1.0" />
+    </div>
+    <div class="setting-row">
+      <div class="setting-label"><span>Скорость ходьбы</span><span id="walkVal">8.0</span></div>
+      <input id="walkSlider" type="range" min="3" max="18" step="0.5" value="8.0" />
+    </div>
+    <div class="setting-row">
+      <div class="setting-label"><span>Скорость полёта</span><span id="flyVal">16.0</span></div>
+      <input id="flySlider" type="range" min="6" max="36" step="1" value="16.0" />
+    </div>
   </div>
 
-  <canvas id="game" width="760" height="460"></canvas>
-  <div class="hint">Move: WASD / Arrow Keys &nbsp;|&nbsp; Space: Pause/Resume &nbsp;|&nbsp; Use the Click Tool to shoot, spawn scouts, or plant glowing trees!</div>
+  <div id="hint">
+    WASD — движение &nbsp;|&nbsp; Мышь — обзор (клик по экрану для захвата) &nbsp;|&nbsp; Space — прыжок / подъём &nbsp;|&nbsp; Shift — ускорение &nbsp;|&nbsp; F — полёт
+  </div>
 
-  <script>
-    const canvas = document.getElementById("game");
-    const ctx = canvas.getContext("2d");
-    const scoreEl = document.getElementById("score");
-    const hpEl = document.getElementById("hp");
-    const countEl = document.getElementById("count");
-    const allyEl = document.getElementById("ally");
-    const statusEl = document.getElementById("status");
-
-    const pauseBtn = document.getElementById("pauseBtn");
-    const godBtn = document.getElementById("godBtn");
-    const autoSpawnBtn = document.getElementById("autoSpawnBtn");
-    const ikranBtn = document.getElementById("ikranBtn");
-    const speedSlider = document.getElementById("speedSlider");
-    const speedVal = document.getElementById("speedVal");
-    const toolSelect = document.getElementById("toolSelect");
-    const clearBtn = document.getElementById("clearBtn");
-    const resetBtn = document.getElementById("resetBtn");
-
-    const keys = {};
-    const mouse = { x: canvas.width / 2, y: canvas.height / 2 };
-
-    // Simulator state
-    let paused = false;
-    let godMode = false;
-    let autoSpawn = true;
-    let ikranEnabled = true;
-    let simSpeed = 1;
-
-    const player = {
-      x: canvas.width / 2,
-      y: canvas.height / 2,
-      r: 18,
-      speed: 4.2,
-      hp: 100,
-      cooldown: 0,
-      angle: 0
-    };
-
-    const defaultTrees = [
-      { x: 180, y: 140, r: 28, glow: "#2dd4bf" },
-      { x: 580, y: 140, r: 30, glow: "#a855f7" },
-      { x: 190, y: 340, r: 26, glow: "#38bdf8" },
-      { x: 570, y: 340, r: 28, glow: "#2dd4bf" }
-    ];
-    let trees = defaultTrees.map((t) => ({ ...t }));
-
-    const ikran = {
-      x: 100,
-      y: 80,
-      vx: 3.5,
-      vy: 2.0,
-      angle: 0,
-      attackCooldown: 0
-    };
-
-    const arrows = [];
-    const enemies = [];
-    const spores = [];
-    let score = 0;
-    let gameOver = false;
-    let spawnTimer = 0;
-
-    const flora = Array.from({ length: 18 }, (_, i) => ({
-      x: ((i * 97) % (canvas.width - 80)) + 40,
-      y: ((i * 67) % (canvas.height - 80)) + 40,
-      r: 4 + (i % 4),
-      phase: i * 0.7
-    }));
-
-    // UI Control Listeners
-    pauseBtn.addEventListener("click", () => {
-      paused = !paused;
-      pauseBtn.textContent = paused ? "Resume" : "Pause";
-      pauseBtn.classList.toggle("active", paused);
-      statusEl.textContent = paused ? "Paused" : (gameOver ? "Defeated" : "Active");
-    });
-
-    godBtn.addEventListener("click", () => {
-      godMode = !godMode;
-      godBtn.textContent = godMode ? "God Mode: ON" : "God Mode: OFF";
-      godBtn.classList.toggle("active", godMode);
-    });
-
-    autoSpawnBtn.addEventListener("click", () => {
-      autoSpawn = !autoSpawn;
-      autoSpawnBtn.textContent = autoSpawn ? "Auto-Spawn: ON" : "Auto-Spawn: OFF";
-      autoSpawnBtn.classList.toggle("active", autoSpawn);
-    });
-
-    ikranBtn.addEventListener("click", () => {
-      ikranEnabled = !ikranEnabled;
-      ikranBtn.textContent = ikranEnabled ? "Ikran Hunt: ON" : "Ikran Hunt: OFF";
-      ikranBtn.classList.toggle("active", ikranEnabled);
-      if (!ikranEnabled) allyEl.textContent = "Circling";
-    });
-
-    speedSlider.addEventListener("input", () => {
-      simSpeed = parseFloat(speedSlider.value);
-      speedVal.textContent = simSpeed + "x";
-    });
-
-    clearBtn.addEventListener("click", () => {
-      enemies.length = 0;
-      countEl.textContent = "0";
-    });
-
-    resetBtn.addEventListener("click", resetGame);
-
-    window.addEventListener("keydown", (e) => {
-      const k = e.key.toLowerCase();
-      if (k === " ") {
-        e.preventDefault();
-        pauseBtn.click();
-        return;
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://unpkg.com/three@0.169.0/build/three.module.js"
       }
-      keys[k] = true;
-    });
-    window.addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
+    }
+  </script>
 
-    canvas.addEventListener("mousemove", (e) => {
-      const rect = canvas.getBoundingClientRect();
-      mouse.x = ((e.clientX - rect.left) / rect.width) * canvas.width;
-      mouse.y = ((e.clientY - rect.
+  <script type="module">
+    import * as THREE from "three";
+
+    // --- Базовые параметры и настройки ---
+    const config = {
+      mouseSensitivity: 1.0,
+      walkSpeed: 8.0,
+      flySpeed: 16.0,
+      sprintMultiplier: 1.75,
+      cullDistance: 85,
+      loadDistance: 72
+    };
+
+    const modeLabel = document.getElementById("modeLabel");
+    const fpsLabel = document.getElementById("fpsLabel");
+    const visLabel = document.getElementById("visLabel");
+    const settingsToggle = document.getElementById("settingsToggle");
+    const settingsPanel = document.getElementById("settingsPanel");
+
+    const bindSlider = (id, valId, key, digits = 1) => {
+      const slider = document.getElementById(id);
+      const label = document.getElementById(valId);
+      slider.addEventListener("input", () => {
+        config[key] = parseFloat(slider.value);
+        label.textContent = config[key].toFixed(digits);
+      });
+    };
+    bindSlider("sensSlider", "sensVal", "mouseSensitivity", 1);
+    bindSlider("walkSlider", "walkVal", "walkSpeed", 1);
+    bindSlider("flySlider", "flyVal", "flySpeed", 1);
+
+    settingsToggle.addEventListener("click", (e) => {
+      e.stopPropagation();
+      settingsPanel.classList.toggle("open");
+    });
+    settingsPanel.addEventListener("mousedown", (e) => e.stopPropagation());
+
+    // --- Сцена, камера, рендерер и освещение ---
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x05131a);
+    scene.fog = new THREE.FogExp2(0x061922, 0.011);
+
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 160);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    document.body.appendChild(renderer.domElement);
+
+    // Ограниченный и лёгкий набор источников света без тяжёлых карт теней
+    const hemiLight = new THREE.HemisphereLight(0x38bdf8, 0x0f292e, 1.05);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xa5f3fc, 1.1);
+    dirLight.position.set(25, 45, 20);
+    scene.add(dirLight);
+
+    // --- Площадка / рельеф ---
+    const groundGeo = new THREE.CircleGeometry(95, 48);
+    groundGeo.rotateX(-Math.PI / 2);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0x0b2c33,
+      roughness: 0.85,
+      metalness: 0.08
+    });
+    const ground = new THREE.Mesh(groundGeo, groundMat);
+    scene.add(ground);
+
+    const gridHelper = new THREE.PolarGridHelper(90, 12, 8, 48, 0x164e63, 0x0e3a48);
+    gridHelper.position.y = 0.02;
+    scene.add(gridHelper);
+
+    // --- Аватар в стиле На'ви (простая иерархическая модель) ---
+    const avatar = new THREE.Group();
+    avatar.position.set(0, 0, 0);
+    scene.add(avatar);
+
+    const skinMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.55 });
+    const glowMat = new THREE.MeshBasicMaterial({ color: 0x22d3ee });
+    const hair
