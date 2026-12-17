@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Frontier Archer — Avatar Style</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #061014;
+      color: #e6fffa;
+      font-family: system-ui, -apple-system, sans-serif;
+      display: grid;
+      place-items: center;
+      min-height: 100vh;
+      gap: 12px;
+    }
+    .hud {
+      display: flex;
+      gap: 24px;
+      font-size: 16px;
+      font-weight: 600;
+    }
+    canvas {
+      background: radial-gradient(circle at 50% 35%, #0d2b36 0%, #07161d 75%, #040c10 100%);
+      border: 2px solid #22d3ee;
+      border-radius: 10px;
+      box-shadow: 0 0 28px rgba(34, 211, 238, 0.25);
+      cursor: crosshair;
+      max-width: 95vw;
+    }
+    .hint {
+      font-size: 13px;
+      color: #99f6e4;
+      opacity: 0.85;
+    }
+  </style>
+</head>
+<body>
+  <div class="hud">
+    <div>Score: <span id="score">0</span></div>
+    <div>Health: <span id="hp">100</span></div>
+    <div>Ikran Ally: <span id="ally">Ready</span></div>
+    <div>Status: <span id="status">Active</span></div>
+  </div>
+  <canvas id="game" width="760" height="460"></canvas>
+  <div class="hint">Move: WASD / Arrow Keys &nbsp;|&nbsp; Aim & Shoot: Mouse / Click &nbsp;|&nbsp; Hide behind glowing trees!</div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const scoreEl = document.getElementById("score");
+    const hpEl = document.getElementById("hp");
+    const allyEl = document.getElementById("ally");
+    const statusEl = document.getElementById("status");
+
+    const keys = {};
+    const mouse = { x: canvas.width / 2, y: canvas.height / 2 };
+
+    const player = {
+      x: canvas.width / 2,
+      y: canvas.height / 2,
+      r: 18,
+      speed: 4.2,
+      hp: 100,
+      cooldown: 0,
+      angle: 0
+    };
+
+    // Glowing jungle tree obstacles for cover
+    const trees = [
+      { x: 180, y: 140, r: 28, glow: "#2dd4bf" },
+      { x: 580, y: 140, r: 30, glow: "#a855f7" },
+      { x: 190, y: 340, r: 26, glow: "#38bdf8" },
+      { x: 570, y: 340, r: 28, glow: "#2dd4bf" }
+    ];
+
+    // Ikran / Banshee flying ally
+    const ikran = {
+      x: 100,
+      y: 80,
+      vx: 3.5,
+      vy: 2.0,
+      angle: 0,
+      attackCooldown: 0,
+      target: null
+    };
+
+    const arrows = [];
+    const enemies = [];
+    const spores = [];
+    let score = 0;
+    let gameOver = false;
+    let spawnTimer = 0;
+
+    // Decorative bioluminescent flora
+    const flora = Array.from({ length: 18 }, (_, i) => ({
+      x: ((i * 97) % (canvas.width - 80)) + 40,
+      y: ((i * 67) % (canvas.height - 80)) + 40,
+      r: 4 + (i % 4),
+      phase: i * 0.7
+    }));
+
+    window.addEventListener("keydown", (e) => (keys[e.key.toLowerCase()] = true));
+    window.addEventListener("keyup", (e) => (keys[e.key.toLowerCase()] = false));
+
+    canvas.addEventListener("mousemove", (e) => {
+      const rect = canvas.getBoundingClientRect();
+      mouse.x = ((e.clientX - rect.left) / rect.width) * canvas.width;
+      mouse.y = ((e.clientY - rect.top) / rect.height) * canvas.height;
+    });
+
+    canvas.addEventListener("mousedown", () => {
+      if (gameOver) {
+        resetGame();
+        return;
+      }
+      shootArrow();
+    });
+
+    function resetGame() {
+      player.x = canvas.width / 2;
+      player.y = canvas.height / 2;
+      player.hp = 100;
+      player.cooldown = 0;
+      ikran.x = 100;
+      ikran.y = 80;
+      ikran.attackCooldown = 0;
+      ikran.target = null;
+      arrows.length = 0;
+      enemies.length = 0;
+      spores.length = 0;
+      score = 0;
+      gameOver = false;
+      scoreEl.textContent = "0";
+      hpEl.textContent = "100";
+      allyEl.textContent = "Ready";
+      statusEl.textContent = "Active";
+    }
+
+    function shootArrow() {
+      if (player.cooldown > 0) return;
+      const angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+      const speed = 10;
+      arrows.push({
+        x: player.x + Math.cos(angle) * 24,
+        y: player.y + Math.sin(angle) * 24,
+        vx: Math.cos(angle) * speed,
+        vy: Math.sin(angle) * speed,
+        angle
+      });
+      player.cooldown = 12;
+    }
+
+    function spawnEnemy() {
+      const edge = Math.floor(Math.random() * 4);
+      let x, y;
+      if (edge === 0) { x = Math.random() * canvas.width; y = -24; }
+      else if (edge === 1) { x = canvas.width + 24; y = Math.random() * canvas.height; }
+      else if (edge === 2) { x = Math.random() * canvas.width; y = canvas.height + 24; }
+      else { x = -24; y = Math.random() * canvas.height; }
+
+      enemies.push({
+        x,
+        y,
+        r: 16,
+        speed: 1.5 + Math.min(2.2, score * 0.02),
+        hp: 1,
+        angle: 0
+      });
+    }
+
+    function spawnSpore(x, y, color = "103, 232, 249") {
+      for (let i = 0; i < 10; i++) {
+        const a = (Math.PI * 2 * i) / 10 + Math.random() * 0.4;
+        const spd = 1 + Math.random() * 2.2;
+        spores.push({
+          x,
+          y,
+          vx: Math.cos(a) * spd,
+          vy: Math.sin(a) * spd,
+          life: 28,
+          color
+        });
+      }
+    }
+
+    // Keep circular entities from overlapping trees
+    function resolveTreeCollisions(entity) {
+      for (const t of trees) {
+        const dx = entity.x - t.x;
+        const dy = entity.y - t.y;
+        const dist = Math.hypot(dx, dy);
+        const minDist = entity.r + t.r;
+        if (dist < minDist && dist > 0.001) {
+          const push = minDist - dist;
+          entity.x += (dx / dist) * push;
+          entity.y += (dy / dist) * push;
+        }
+      }
+    }
+
+    function drawTree(t, time) {
+      const pulse = 0.25 + 0.12 * Math.sin(time * 0.003 + t.x);
+
+      // Soft bioluminescent canopy aura
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.r + 14, 0, Math.PI * 2);
+      ctx.fillStyle = t.glow;
+      ctx.globalAlpha = pulse;
+      ctx.fill();
+      ctx.restore();
+
+      // Trunk / main foliage cover
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.r, 0, Math.PI * 2);
+      ctx.fillStyle = "#0b2530";
+      ctx.fill();
+      ctx.strokeStyle = t.glow;
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Inner glowing rings
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.r * 0.55, 0, Math.PI * 2);
+      ctx.fillStyle = "#134e4a";
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, t.r * 0.25, 0, Math.PI * 2);
+      ctx.fillStyle = t.glow;
+      ctx.fill();
+    }
+
+    function drawPlayer(p, time) {
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.rotate(p.angle);
+
+      const wave = Math.sin(time * 0.008) * 3;
+      ctx.strokeStyle = "#0b192c";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(-8, 0);
+      ctx.quadraticCurveTo(-20, wave, -28, -wave);
+      ctx.stroke();
+
+      ctx.fillStyle = "#0284c7";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 11, 17, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#7dd3fc";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(-3, -11); ctx.lineTo(3, -13);
+      ctx.moveTo(-3, 11); ctx.lineTo(3, 13);
+      ctx.stroke();
+
+      ctx.fillStyle = "#0369a1";
+      ctx.beginPath();
+      ctx.moveTo(0, -8); ctx.lineTo(-6, -15); ctx.lineTo(4, -9);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(0, 8); ctx.lineTo(-6, 15); ctx.lineTo(4, 9);
+      ctx.fill();
+
+      ctx.fillStyle = "#38bdf8";
+      ctx.beginPath();
+      ctx.arc(2, 0, 9, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#fde047";
+      ctx.beginPath();
+      ctx.arc(7, -3.5, 1.8, 0, Math.PI * 2);
+      ctx.arc(7, 3.5, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.strokeStyle = "#d97706";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(10, 0, 16, -Math.PI * 0.42, Math.PI * 0.42);
+      ctx.stroke();
+
+      ctx.strokeStyle = "#e0f2fe";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(14, -15);
+      ctx.lineTo(8, 0);
+      ctx.lineTo(14, 15);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
+    function drawEnemy(e) {
+      ctx.save();
+      ctx.translate(e.x, e.y);
+      ctx.rotate(e.angle);
+
+      ctx.fillStyle = "#475569";
+      ctx.beginPath();
+      ctx.roundRect(-10, -14, 20, 28, 6);
+      ctx.fill();
+      ctx.strokeStyle = "#94a3b8";
+      ctx.lineWidth = 1.5;
+      ctx.stroke();
+
+      ctx.fillStyle = "#1e293b";
+      ctx.beginPath();
+      ctx.arc(2, 0, 8.5, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = "#f97316";
+      ctx.fillRect(6, -5, 4, 10);
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.fillRect(10, 6, 12, 3.5);
+
+      ctx.restore();
+    }
+
+    function drawIkran(time) {
+      const flap = Math.sin(time * 0.015) * 6;
+      ctx.save();
+      ctx.translate(ikran.x, ikran.y);
+      ctx.rotate(ikran.angle);
+
+      // Soft shadow beneath flying banshee
+      ctx.save();
+      ctx.translate(-8, 12);
+      ctx.fillStyle = "rgba(0, 0, 0, 0.28)";
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 16, 22, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Glowing tail
+      ctx.strokeStyle = "#14b8a6";
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-10, 0);
+      ctx.lineTo(-28, flap * 0.3);
+      ctx.stroke();
+
+      // Swept-back banshee wings
+      ctx.fillStyle = "#06b6d4";
+      ctx.strokeStyle = "#a5f3fc";
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(8, 0);
+      ctx.quadraticCurveTo(-2, -26 - flap, -16, -24 - flap);
+      ctx.lineTo(-6, -4);
+      ctx.lineTo(-6, 4);
+      ctx.lineTo(-16, 24 + flap);
+      ctx.quadraticCurveTo(-2, 26 + flap, 8, 0);
+      ctx.fill();
+      ctx.stroke();
+
+      // Head crest
+      ctx.fillStyle = "#facc15";
+      ctx.beginPath();
+      ctx.moveTo(16, 0);
+      ctx.lineTo(4, -5);
+      ctx.lineTo(4, 5);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.restore();
+    }
+
+    function updateIkran() {
+      if (ikran.attackCooldown > 0) {
+        ikran.attackCooldown--;
+        allyEl.textContent = "Circling";
+      } else {
+        allyEl.textContent = "Hunting";
+      }
+
+      // Pick the closest enemy if ready to swoop
+      let target = null;
+      if (ikran.attackCooldown <= 0 && enemies.length > 0) {
+        let bestDist = Infinity;
+        for (const e of enemies) {
+          const d = Math.hypot(e.x - ikran.x, e.y - ikran.y);
+          if (d < bestDist) {
+            bestDist = d;
+            target = e;
+          }
+        }
+      }
+
+      if (target) {
+        const ang = Math.atan2(target.y - ikran.y, target.x - ikran.x);
+        const speed = 5.4;
+        ikran.vx = Math.cos(ang) * speed;
+        ikran.vy = Math.sin(ang) * speed;
+        ikran.x += ikran.vx;
+        ikran.y += ikran.vy;
+        ikran.angle = ang;
+
+        if (Math.hypot(target.x - ikran.x, target.y - ikran.y) < target.r + 18) {
+          const idx = enemies.indexOf(target);
+          if (idx !== -1) {
+            spawnSpore(target.x, target.y, "56, 189, 248");
+            enemies.splice(idx, 1);
+            score += 10;
+            scoreEl.textContent = String(score);
+          }
+          ikran.attackCooldown = 140; // cooldown before next swoop
+        }
+      } else {
+        // Gracefully orbit around the player when no target is selected
+        const orbitAngle = performance.now() * 0.0018;
+        const desiredX = player.x + Math.cos(orbitAngle) * 110;
+        const desiredY = player.y + Math.sin(orbitAngle) * 85;
+        const dx = desiredX - ikran.x;
+        const dy = desiredY - ikran.y;
+        ikran.x += dx * 0.04;
+        ikran.y += dy * 0.04;
+        ikran.angle = Math.atan2(dy, dx);
+      }
+    }
+
+    function update() {
+      if (gameOver) return;
+
+      player.angle = Math.atan2(mouse.y - player.y, mouse.x - player.x);
+      if (player.cooldown > 0) player.cooldown--;
+
+      let dx = 0, dy = 0;
+      if (keys["w"] || keys["arrowup"]) dy -= 1;
+      if (keys["s"] || keys["arrowdown"]) dy += 1;
+      if (keys["a"] || keys["arrowleft"]) dx -= 1;
+      if (keys["d"] || keys["arrowright"]) dx += 1;
+
+      if (dx !== 0 || dy !== 0) {
+        const len = Math.hypot(dx, dy);
+        player.x += (dx / len) * player.speed;
+        player.y += (dy / len) * player.speed;
+      }
+
+      resolveTreeCollisions(player);
+      player.x = Math.max(player.r, Math.min(canvas.width - player.r, player.x));
+      player.y = Math.max(player.r, Math.min(canvas.height - player.r, player.y));
+
+      spawnTimer++;
+      const spawnInterval = Math.max(24, 65 - Math.floor(score / 8));
+      if (spawnTimer >= spawnInterval) {
+        spawnEnemy();
+        spawnTimer = 0;
+      }
+
+      for (let i = arrows.length - 1; i >= 0; i--) {
+        const a = arrows[i];
+        a.x += a.vx;
+        a.y += a.vy;
+
+        // Arrows stop against jungle trees
+        let hitTree = false;
+        for (const t of trees) {
+          if (Math.hypot(a.x - t.x, a.y - t.y) < t.r) {
+            spawnSpore(a.x, a.y, "94, 234, 212");
+            hitTree = true;
+            break;
+          }
+        }
+        if (hitTree || a.x < -30 || a.x > canvas.width + 30 || a.y < -30 || a.y > canvas.height + 30) {
+          arrows.splice(i, 1);
+        }
+      }
+
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const e = enemies[i];
+        e.angle = Math.atan2(player.y - e.y, player.x - e.x);
+        e.x += Math.cos(e.angle) * e.speed;
+        e.y += Math.sin(e.angle) * e.speed;
+        resolveTreeCollisions(e);
+
+        let hit = false;
+        for (let j = arrows.length - 1; j >= 0; j--) {
+          const a = arrows[j];
+          if (Math.hypot(a.x - e.x, a.y - e.y) < e.r + 8) {
+            arrows.splice(j, 1);
+            e.hp--;
+            hit = true;
+            break;
+          }
+        }
+
+        if (hit && e.hp <= 0) {
+          spawnSpore(e.x, e.y);
+          enemies.splice(i, 1);
+          score += 10;
+          scoreEl.textContent = String(score);
+          continue;
+        }
+
+        if (Math.hypot(player.x - e.x, player.y - e.y) < player.r + e.r) {
+          enemies.splice(i, 1);
+          player.hp = Math.max(0, player.hp - 20);
+          hpEl.textContent = String(player.hp);
+          if (player.hp <= 0) {
+            gameOver = true;
+            statusEl.textContent = "Defeated — Click canvas to retry";
+          }
+        }
+      }
+
+      updateIkran();
+
+      for (let i = spores.length - 1; i >= 0; i--) {
+        const s = spores[i];
+        s.x += s.vx;
+        s.y += s.vy;
+        s.life--;
+        if (s.life <= 0) spores.splice(i, 1);
+      }
+    }
+
+    function draw(time) {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      for (const f of flora) {
+        const pulse = 0.45 + 0.35 * Math.sin(time * 0.003 + f.phase);
+        ctx.beginPath();
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(45, 212, 191, ${pulse})`;
+        ctx.fill();
+      }
+
+      for (const s of spores) {
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, 3, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(${s.color}, ${s.life / 28})`;
+        ctx.fill();
+      }
+
+      for (const t of trees) drawTree(t, time);
+
+      for (const a of arrows) {
+        ctx.save();
+        ctx.translate(a.x, a.y);
+        ctx.rotate(a.angle);
+        ctx.strokeStyle = "#5eead4";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-12, 0);
+        ctx.lineTo(10, 0);
+        ctx.stroke();
+        ctx.fillStyle = "#e0f2fe";
+        ctx.beginPath();
+        ctx.moveTo(14, 0);
+        ctx.lineTo(7, -3.5);
+        ctx.lineTo(7, 3.5);
+        ctx.fill();
+        ctx.restore();
+      }
+
+      for (const e of enemies) drawEnemy(e);
+      drawPlayer(player, time);
+      drawIkran(time);
+
+      if (gameOver) {
+        ctx.fillStyle = "rgba(4, 12, 16, 0.72)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "bold 28px system-ui, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("Game Over — Click to Restart", canvas.width / 2, canvas.height / 2);
+      }
+    }
+
+    function loop(time = 0) {
+      update();
+      draw(time);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
